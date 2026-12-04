@@ -1,0 +1,17 @@
+# Frontend (Node / Vite)
+node_modules/
+frontend/dist/
+.env
+.env.local
+
+# Backend (Java / Maven)
+target/
+*.class
+*.jar
+*.war
+
+# IDEs e Sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
