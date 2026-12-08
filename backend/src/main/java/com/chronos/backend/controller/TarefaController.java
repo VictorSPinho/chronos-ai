@@ -6,6 +6,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.chronos.backend.repository.BlocoAgendaRepository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -15,9 +17,11 @@ import java.util.List;
 public class TarefaController {
 
     private final TarefaRepository tarefaRepository;
+    private final BlocoAgendaRepository blocoAgendaRepository;
 
-    public TarefaController(TarefaRepository tarefaRepository) {
+    public TarefaController(TarefaRepository tarefaRepository, BlocoAgendaRepository blocoAgendaRepository) {
         this.tarefaRepository = tarefaRepository;
+        this.blocoAgendaRepository = blocoAgendaRepository;
     }
 
     @GetMapping
@@ -64,12 +68,11 @@ public class TarefaController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deletar(@PathVariable Long id) {
-        if (!tarefaRepository.existsById(id)) {
-            return ResponseEntity.notFound().build();
-        }
+    @Transactional
+    public void deletar(@PathVariable Long id) {
+        blocoAgendaRepository.deleteByTarefaId(id);
+        blocoAgendaRepository.flush();
         tarefaRepository.deleteById(id);
-        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/subtarefas")

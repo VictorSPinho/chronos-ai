@@ -4,6 +4,7 @@ import {
   CalendarOff,
   Check,
   Coffee,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -18,11 +19,11 @@ const TURNOS = [
   { id: 'noite', label: 'Noite', horario: '19:00 – 22:30' },
 ];
 
-const GRADE_PADRAO = {
-  manha: ['FIXO', 'FIXO', 'FIXO', 'FIXO', 'FIXO', 'DISPONIVEL', 'LAZER'],
+const criarGradeLimpa = () => ({
+  manha: ['DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL'],
   tarde: ['DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL'],
-  noite: ['FIXO', 'FIXO', 'FIXO', 'FIXO', 'DISPONIVEL', 'LAZER', 'LAZER'],
-};
+  noite: ['DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL', 'DISPONIVEL'],
+});
 
 const CICLO_ESTADO = {
   DISPONIVEL: 'FIXO',
@@ -30,8 +31,8 @@ const CICLO_ESTADO = {
   LAZER: 'DISPONIVEL',
 };
 
-export default function RotinaView({ usuarioId, mostrarAviso }) {
-  const [grade, setGrade] = useState(GRADE_PADRAO);
+export default function RotinaView({ usuarioId, mostrarAviso, onRotinaSalva }) {
+  const [grade, setGrade] = useState(criarGradeLimpa);
   const [limiteEstudoContinuo, setLimiteEstudoContinuo] = useState(3);
   const [antecedenciaEntrega, setAntecedenciaEntrega] = useState(2);
   const [diasInativos, setDiasInativos] = useState([]);
@@ -39,22 +40,40 @@ export default function RotinaView({ usuarioId, mostrarAviso }) {
   const [novaDataInativa, setNovaDataInativa] = useState('');
   const [salvando, setSalvando] = useState(false);
 
+  const resetarCampos = () => {
+    setGrade(criarGradeLimpa());
+    setLimiteEstudoContinuo(3);
+    setAntecedenciaEntrega(2);
+    setDiasInativos([]);
+    setMostrarInputInativo(false);
+    setNovaDataInativa('');
+  };
+
   useEffect(() => {
     const carregarRotina = async () => {
       try {
         const res = await fetch(`${API_URL}?usuarioId=${usuarioId}`);
         if (res.ok && res.status !== 204) {
           const data = await res.json();
-          if (data.gradeJson) setGrade(JSON.parse(data.gradeJson));
-          if (data.limiteEstudoContinuo != null) setLimiteEstudoContinuo(data.limiteEstudoContinuo);
-          if (data.antecedenciaEntrega != null) setAntecedenciaEntrega(data.antecedenciaEntrega);
-          if (data.diasInativosJson) setDiasInativos(JSON.parse(data.diasInativosJson));
+          setGrade(data.gradeJson ? JSON.parse(data.gradeJson) : criarGradeLimpa());
+          setLimiteEstudoContinuo(data.limiteEstudoContinuo ?? 3);
+          setAntecedenciaEntrega(data.antecedenciaEntrega ?? 2);
+          setDiasInativos(data.diasInativosJson ? JSON.parse(data.diasInativosJson) : []);
+        } else {
+          // Usuário novo (sem rotina salva no banco): inicia com a grade limpa
+          resetarCampos();
         }
       } catch {
+        resetarCampos();
         mostrarAviso('Erro ao carregar rotina.', true);
       }
     };
-    if (usuarioId) carregarRotina();
+
+    if (usuarioId) {
+      carregarRotina();
+    } else {
+      resetarCampos();
+    }
   }, [usuarioId]);
 
   const alternarCelula = (turnoId, diaIdx) => {
@@ -63,6 +82,11 @@ export default function RotinaView({ usuarioId, mostrarAviso }) {
       linhaAtual[diaIdx] = CICLO_ESTADO[linhaAtual[diaIdx]] || 'DISPONIVEL';
       return { ...prev, [turnoId]: linhaAtual };
     });
+  };
+
+  const restaurarGrade = () => {
+    resetarCampos();
+    mostrarAviso('Grade restaurada! Clique em "Salvar Rotina Base" para aplicar.');
   };
 
   const salvarRotina = async () => {
@@ -80,7 +104,9 @@ export default function RotinaView({ usuarioId, mostrarAviso }) {
         }),
       });
       if (!res.ok) throw new Error();
-      mostrarAviso('Rotina base salva com sucesso no PostgreSQL!');
+      const rotinaSalva = await res.json();
+      if (onRotinaSalva) onRotinaSalva(rotinaSalva);
+      mostrarAviso('Rotina base salva com sucesso no Banco de Dados!');
     } catch {
       mostrarAviso('Erro ao salvar rotina.', true);
     } finally {
@@ -135,9 +161,19 @@ export default function RotinaView({ usuarioId, mostrarAviso }) {
           <h2>Matriz de Rotina e Disponibilidade</h2>
           <p>Clique em qualquer turno da grade para alternar entre Disponível, Compromisso Fixo ou Lazer</p>
         </div>
-        <button className="btn btn-primary" onClick={salvarRotina} disabled={salvando}>
-          <Check size={16} /> {salvando ? 'Salvando...' : 'Salvar Rotina Base'}
-        </button>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={restaurarGrade}
+            disabled={salvando}
+          >
+            <RotateCcw size={15} /> Restaurar Grade
+          </button>
+          <button className="btn btn-primary" onClick={salvarRotina} disabled={salvando}>
+            <Check size={16} /> {salvando ? 'Salvando...' : 'Salvar Rotina Base'}
+          </button>
+        </div>
       </div>
 
       <div className="rotina-layout">
@@ -255,7 +291,12 @@ export default function RotinaView({ usuarioId, mostrarAviso }) {
           <div className="card">
             <div className="card-header-row" style={{ marginBottom: '10px' }}>
               <h3>Google Agenda</h3>
-              <span className="sync-badge">• Sincronizado</span>
+              <span
+                className="sync-badge"
+                style={{ background: 'rgba(100, 116, 139, 0.14)', color: '#64748b' }}
+              >
+                • Não conectado
+              </span>
             </div>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '14px', lineHeight: '1.45' }}>
               Eventos externos (estágio, reuniões e consultas) são importados automaticamente como bloqueios fixos via OAuth 2.0.

@@ -19,6 +19,7 @@ export default function ConfigView({
   setConfigIA,
   guardarConfigIA,
   mostrarAviso,
+  onUsuarioAtualizado,
 }) {
   const [subAba, setSubAba] = useState('ia'); // 'ia' | 'perfil' | 'notificacoes'
   const [novaChave, setNovaChave] = useState('');
@@ -35,11 +36,11 @@ export default function ConfigView({
       return salvo
         ? JSON.parse(salvo)
         : {
-            prazosCriticos: true,
-            resumoDiario: true,
-            limiteFaltas: true,
-            dicasOciosidade: false,
-          };
+          prazosCriticos: true,
+          resumoDiario: true,
+          limiteFaltas: true,
+          dicasOciosidade: false,
+        };
     } catch {
       return {
         prazosCriticos: true,
@@ -86,6 +87,78 @@ export default function ConfigView({
     await guardarConfigIA(e, configLimpa);
     setUltimoTeste('');
     localStorage.removeItem(`chronos_ultimo_teste_${usuario.id}`);
+  };
+
+  const [perfil, setPerfil] = useState({
+    nomeCompleto: usuario?.nomeCompleto || '',
+    curso: usuario?.curso || '',
+    instituicaoEnsino: usuario?.instituicaoEnsino || '',
+    semestreAtual: usuario?.semestreAtual || '',
+  });
+
+  const [senhas, setSenhas] = useState({
+    senhaAtual: '',
+    novaSenha: '',
+    confirmarNovaSenha: '',
+  });
+  const [mostrarSenhas, setMostrarSenhas] = useState(false);
+  const [alterandoSenha, setAlterandoSenha] = useState(false);
+
+  const salvarPerfil = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`http://localhost:8080/api/auth/perfil/${usuario.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(perfil),
+      });
+      if (!res.ok) throw new Error();
+      const atualizado = await res.json();
+      if (onUsuarioAtualizado) onUsuarioAtualizado(atualizado);
+      mostrarAviso('Perfil e semestre atualizados com sucesso!');
+    } catch {
+      mostrarAviso('Erro ao atualizar o perfil.', true);
+    }
+  };
+
+  const alterarSenha = async (e) => {
+    e.preventDefault();
+
+    if (senhas.novaSenha.length < 8) {
+      mostrarAviso('A nova senha deve ter no mínimo 8 caracteres.', true);
+      return;
+    }
+    if (senhas.novaSenha !== senhas.confirmarNovaSenha) {
+      mostrarAviso('A confirmação da nova senha não coincide.', true);
+      return;
+    }
+    if (senhas.senhaAtual === senhas.novaSenha) {
+      mostrarAviso('A nova senha deve ser diferente da senha atual.', true);
+      return;
+    }
+
+    setAlterandoSenha(true);
+    try {
+      const res = await fetch(`http://localhost:8080/api/auth/alterar-senha/${usuario.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          senhaAtual: senhas.senhaAtual,
+          novaSenha: senhas.novaSenha,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        mostrarAviso(data.erro || 'Não foi possível alterar a senha.', true);
+        return;
+      }
+      setSenhas({ senhaAtual: '', novaSenha: '', confirmarNovaSenha: '' });
+      mostrarAviso(data.mensagem || 'Senha alterada com sucesso!');
+    } catch {
+      mostrarAviso('Erro ao conectar com o servidor para alterar a senha.', true);
+    } finally {
+      setAlterandoSenha(false);
+    }
   };
 
   const chaveConectada = Boolean(configIA.apiKey && configIA.apiKey.trim().length > 0);
@@ -266,33 +339,123 @@ export default function ConfigView({
         </div>
       )}
 
-      {/* SUB-ABA 2: DADOS DE PERFIL */}
+      {/* SUB-ABA 2: DADOS DE PERFIL + ALTERAR SENHA */}
       {subAba === 'perfil' && (
-        <div className="card" style={{ maxWidth: '640px' }}>
-          <h3 style={{ marginBottom: '16px' }}>
-            <User size={18} color="#4f46e5" /> Dados Acadêmicos do Estudante
-          </h3>
-          <div className="form-group">
-            <label>Nome Completo</label>
-            <input value={usuario.nomeCompleto || ''} disabled />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '640px' }}>
+          <div className="card">
+            <h3 style={{ marginBottom: '16px' }}>
+              <User size={18} color="#4f46e5" /> Dados Acadêmicos do Estudante
+            </h3>
+            <form onSubmit={salvarPerfil}>
+              <div className="form-group">
+                <label>Nome Completo</label>
+                <input
+                  type="text"
+                  required
+                  value={perfil.nomeCompleto}
+                  onChange={(e) => setPerfil({ ...perfil, nomeCompleto: e.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Curso</label>
+                <input
+                  type="text"
+                  value={perfil.curso}
+                  onChange={(e) => setPerfil({ ...perfil, curso: e.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Instituição de Ensino</label>
+                <input
+                  type="text"
+                  value={perfil.instituicaoEnsino}
+                  onChange={(e) => setPerfil({ ...perfil, instituicaoEnsino: e.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Semestre Atual</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: 2026.2"
+                  value={perfil.semestreAtual}
+                  onChange={(e) => setPerfil({ ...perfil, semestreAtual: e.target.value })}
+                />
+              </div>
+
+              <button type="submit" className="btn btn-primary" style={{ marginTop: '8px' }}>
+                Salvar Dados do Perfil
+              </button>
+            </form>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '12px' }}>
+              Seus dados de perfil estão protegidos conforme a LGPD e vinculados à sua conta local.
+            </p>
           </div>
-          <div className="form-group">
-            <label>E-mail Cadastrado</label>
-            <input value={usuario.email || ''} disabled />
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Curso</label>
-              <input value={usuario.curso || 'Sistemas de Informação'} disabled />
+
+          <div className="card">
+            <div className="card-header-row" style={{ marginBottom: '16px' }}>
+              <h3>
+                <Lock size={18} color="#4f46e5" /> Segurança e Alteração de Senha
+              </h3>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setMostrarSenhas(!mostrarSenhas)}
+                title={mostrarSenhas ? 'Ocultar senhas' : 'Mostrar senhas'}
+              >
+                {mostrarSenhas ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
-            <div className="form-group">
-              <label>Instituição de Ensino</label>
-              <input value={usuario.instituicaoEnsino || 'IFS – Campus Lagarto'} disabled />
-            </div>
+
+            <form onSubmit={alterarSenha}>
+              <div className="form-group">
+                <label>Senha Atual</label>
+                <input
+                  type={mostrarSenhas ? 'text' : 'password'}
+                  required
+                  placeholder="Digite sua senha atual"
+                  value={senhas.senhaAtual}
+                  onChange={(e) => setSenhas({ ...senhas, senhaAtual: e.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Nova Senha (mín. 8 caracteres)</label>
+                <input
+                  type={mostrarSenhas ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  placeholder="Digite a nova senha"
+                  value={senhas.novaSenha}
+                  onChange={(e) => setSenhas({ ...senhas, novaSenha: e.target.value })}
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Confirmar Nova Senha</label>
+                <input
+                  type={mostrarSenhas ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  placeholder="Repita a nova senha"
+                  value={senhas.confirmarNovaSenha}
+                  onChange={(e) => setSenhas({ ...senhas, confirmarNovaSenha: e.target.value })}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ marginTop: '8px' }}
+                disabled={alterandoSenha}
+              >
+                {alterandoSenha ? 'Alterando...' : 'Alterar Senha'}
+              </button>
+            </form>
           </div>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-            Seus dados de perfil estão protegidos conforme a LGPD e vinculados à sua conta local.
-          </p>
         </div>
       )}
 

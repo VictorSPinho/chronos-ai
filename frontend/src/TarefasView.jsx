@@ -16,6 +16,7 @@ const API_URL = 'http://localhost:8080/api/tarefas';
 export default function TarefasView({
   usuarioId,
   tarefas,
+  disciplinas = [],
   setTarefas,
   alternarStatus,
   eliminarTarefa,
@@ -374,16 +375,25 @@ export default function TarefasView({
                   onChange={(e) => setNovaTarefa({ ...novaTarefa, titulo: e.target.value })}
                 />
               </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Disciplina *</label>
-                  <input
-                    required
-                    placeholder="Ex: Projeto Integrador II"
-                    value={novaTarefa.disciplina}
-                    onChange={(e) => setNovaTarefa({ ...novaTarefa, disciplina: e.target.value })}
-                  />
-                </div>
+              <div className="form-group">
+                <label>Disciplina *</label>
+                <select
+                  required
+                  value={novaTarefa.disciplina}
+                  onChange={(e) => setNovaTarefa({ ...novaTarefa, disciplina: e.target.value })}
+                >
+                  <option value="">
+                    {disciplinas.length > 0
+                      ? 'Selecione uma disciplina...'
+                      : 'Nenhuma disciplina cadastrada'}
+                  </option>
+                  {disciplinas.map((d) => (
+                    <option key={d.id} value={d.nome}>
+                      {d.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
                 <div className="form-group">
                   <label>Tipo</label>
                   <select
@@ -395,7 +405,6 @@ export default function TarefasView({
                     <option value="PROVA">Prova</option>
                   </select>
                 </div>
-              </div>
               <div className="form-row">
                 <div className="form-group">
                   <label>Prazo de Entrega *</label>

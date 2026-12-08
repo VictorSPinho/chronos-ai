@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { ArrowRight, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Key, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
 
 const API_AUTH = 'http://localhost:8080/api/auth';
 
+function calcularSemestreAtual() {
+  const hoje = new Date();
+  return `${hoje.getFullYear()}.${hoje.getMonth() < 6 ? 1 : 2}`;
+}
+
 export default function AuthScreens({ onLoginSuccess }) {
-  const [modo, setModo] = useState('login'); // 'login' ou 'cadastro'
+  const [modo, setModo] = useState('login'); // 'login' | 'cadastro' | 'recuperar'
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
@@ -18,14 +23,40 @@ export default function AuthScreens({ onLoginSuccess }) {
     email: '',
     curso: '',
     instituicaoEnsino: '',
+    semestreAtual: calcularSemestreAtual(),
     senha: '',
     confirmarSenha: '',
     aceitouTermos: false,
   });
 
+  // Estado da Recuperação de Senha
+  const [etapaRecuperacao, setEtapaRecuperacao] = useState(1); // 1 = e-mail | 2 = código + nova senha
+  const [codigoDemo, setCodigoDemo] = useState('');
+  const [recuperacaoData, setRecuperacaoData] = useState({
+    email: '',
+    codigo: '',
+    novaSenha: '',
+    confirmarSenha: '',
+  });
+
+  const abrirRecuperacao = () => {
+    setErro('');
+    setSucesso('');
+    setCodigoDemo('');
+    setEtapaRecuperacao(1);
+    setRecuperacaoData({
+      email: loginData.email || '',
+      codigo: '',
+      novaSenha: '',
+      confirmarSenha: '',
+    });
+    setModo('recuperar');
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setErro('');
+    setSucesso('');
     setCarregando(true);
     try {
       const res = await fetch(`${API_AUTH}/login`, {
@@ -74,6 +105,7 @@ export default function AuthScreens({ onLoginSuccess }) {
           email: cadastroData.email,
           curso: cadastroData.curso,
           instituicaoEnsino: cadastroData.instituicaoEnsino,
+          semestreAtual: cadastroData.semestreAtual,
           senha: cadastroData.senha,
           aceitouTermos: cadastroData.aceitouTermos,
         }),
@@ -85,6 +117,74 @@ export default function AuthScreens({ onLoginSuccess }) {
       }
       setSucesso('Conta criada com sucesso! Entrando...');
       setTimeout(() => onLoginSuccess(data), 800);
+    } catch {
+      setErro('Não foi possível conectar ao servidor (porta 8080).');
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  const handleSolicitarCodigo = async (e) => {
+    e.preventDefault();
+    setErro('');
+    setSucesso('');
+    setCarregando(true);
+    try {
+      const res = await fetch(`${API_AUTH}/recuperar-senha/solicitar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: recuperacaoData.email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErro(data.erro || 'Não foi possível gerar o código de recuperação.');
+        return;
+      }
+      setCodigoDemo(data.codigoDemo || '');
+      setSucesso(data.mensagem || 'Código gerado com sucesso!');
+      setEtapaRecuperacao(2);
+    } catch {
+      setErro('Não foi possível conectar ao servidor (porta 8080).');
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  const handleRedefinirSenha = async (e) => {
+    e.preventDefault();
+    setErro('');
+    setSucesso('');
+
+    if (recuperacaoData.novaSenha.length < 8) {
+      setErro('A nova senha deve ter no mínimo 8 caracteres.');
+      return;
+    }
+    if (recuperacaoData.novaSenha !== recuperacaoData.confirmarSenha) {
+      setErro('As senhas não coincidem.');
+      return;
+    }
+
+    setCarregando(true);
+    try {
+      const res = await fetch(`${API_AUTH}/recuperar-senha/redefinir`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: recuperacaoData.email,
+          codigo: recuperacaoData.codigo,
+          novaSenha: recuperacaoData.novaSenha,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErro(data.erro || 'Erro ao redefinir a senha.');
+        return;
+      }
+      setLoginData({ email: recuperacaoData.email, senha: '' });
+      setCodigoDemo('');
+      setEtapaRecuperacao(1);
+      setModo('login');
+      setSucesso(data.mensagem || 'Senha redefinida com sucesso! Faça login com sua nova senha.');
     } catch {
       setErro('Não foi possível conectar ao servidor (porta 8080).');
     } finally {
@@ -127,6 +227,7 @@ export default function AuthScreens({ onLoginSuccess }) {
             <p className="auth-subtitle">Acesse seu painel de gestão de tempo acadêmico.</p>
 
             {erro && <div className="auth-alert error">{erro}</div>}
+            {sucesso && <div className="auth-alert success">{sucesso}</div>}
 
             <form onSubmit={handleLogin}>
               <div className="auth-field">
@@ -149,7 +250,7 @@ export default function AuthScreens({ onLoginSuccess }) {
                   <button
                     type="button"
                     className="auth-link-btn"
-                    onClick={() => setErro('Recuperação de senha por e-mail será ativada na versão final do TCC.')}
+                    onClick={abrirRecuperacao}
                   >
                     Esqueci minha senha
                   </button>
@@ -188,12 +289,163 @@ export default function AuthScreens({ onLoginSuccess }) {
               <button
                 type="button"
                 className="auth-link-btn"
-                onClick={() => { setModo('cadastro'); setErro(''); }}
+                onClick={() => { setModo('cadastro'); setErro(''); setSucesso(''); }}
               >
                 Cadastre-se gratuitamente
               </button>
             </p>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (modo === 'recuperar') {
+    return (
+      <div className="auth-wrapper">
+        <div className="auth-register-card" style={{ maxWidth: '500px' }}>
+          <div className="auth-register-header">
+            <div className="auth-register-title">
+              <div className="auth-logo-square">
+                <Key size={20} color="#fff" />
+              </div>
+              <div>
+                <h2>Recuperar Senha</h2>
+                <p className="auth-subtitle" style={{ marginBottom: 0 }}>
+                  {etapaRecuperacao === 1
+                    ? 'Informe o e-mail cadastrado para gerar um código de verificação'
+                    : 'Digite o código de 6 dígitos e defina sua nova senha'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {erro && <div className="auth-alert error">{erro}</div>}
+          {sucesso && <div className="auth-alert success">{sucesso}</div>}
+
+          {etapaRecuperacao === 2 && codigoDemo && (
+            <div
+              className="auth-alert"
+              style={{
+                background: 'rgba(79, 70, 229, 0.08)',
+                border: '1px solid rgba(79, 70, 229, 0.28)',
+                color: '#4f46e5',
+                marginBottom: '16px',
+              }}
+            >
+              Modo local (sem SMTP): seu código de verificação é <strong>{codigoDemo}</strong>
+            </div>
+          )}
+
+          {etapaRecuperacao === 1 ? (
+            <form onSubmit={handleSolicitarCodigo}>
+              <div className="auth-field">
+                <label>E-mail da conta</label>
+                <div className="auth-input-icon">
+                  <Mail size={18} />
+                  <input
+                    type="email"
+                    required
+                    placeholder="seu.email@academico.ifs.edu.br"
+                    value={recuperacaoData.email}
+                    onChange={(e) =>
+                      setRecuperacaoData({ ...recuperacaoData, email: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <button type="submit" className="auth-btn-primary" disabled={carregando}>
+                {carregando ? 'Gerando código...' : 'Gerar Código de Verificação'}{' '}
+                <ArrowRight size={18} />
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleRedefinirSenha}>
+              <div className="auth-field">
+                <label>E-mail</label>
+                <input type="email" value={recuperacaoData.email} disabled />
+              </div>
+
+              <div className="auth-field">
+                <label>Código de Verificação (6 dígitos)</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  placeholder="000000"
+                  value={recuperacaoData.codigo}
+                  onChange={(e) =>
+                    setRecuperacaoData({ ...recuperacaoData, codigo: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="auth-row-2">
+                <div className="auth-field">
+                  <label>Nova Senha (mín. 8 caracteres)</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="••••••••"
+                    value={recuperacaoData.novaSenha}
+                    onChange={(e) =>
+                      setRecuperacaoData({ ...recuperacaoData, novaSenha: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="auth-field">
+                  <label>Confirmar Nova Senha</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="••••••••"
+                    value={recuperacaoData.confirmarSenha}
+                    onChange={(e) =>
+                      setRecuperacaoData({ ...recuperacaoData, confirmarSenha: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <button type="submit" className="auth-btn-primary" disabled={carregando}>
+                {carregando ? 'Redefinindo...' : 'Redefinir Senha'}
+              </button>
+
+              <p className="auth-switch-text" style={{ marginTop: '12px' }}>
+                Precisa de outro código?{' '}
+                <button
+                  type="button"
+                  className="auth-link-btn"
+                  onClick={() => {
+                    setEtapaRecuperacao(1);
+                    setCodigoDemo('');
+                    setErro('');
+                    setSucesso('');
+                  }}
+                >
+                  Solicitar novamente
+                </button>
+              </p>
+            </form>
+          )}
+
+          <p className="auth-switch-text">
+            <button
+              type="button"
+              className="auth-link-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              onClick={() => {
+                setModo('login');
+                setErro('');
+                setSucesso('');
+              }}
+            >
+              <ArrowLeft size={15} /> Voltar para o Login
+            </button>
+          </p>
         </div>
       </div>
     );
@@ -262,6 +514,17 @@ export default function AuthScreens({ onLoginSuccess }) {
                 onChange={(e) => setCadastroData({ ...cadastroData, instituicaoEnsino: e.target.value })}
               />
             </div>
+
+            <div className="auth-field">
+              <label>Semestre Atual</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: 2026.2"
+                value={cadastroData.semestreAtual}
+                onChange={(e) => setCadastroData({ ...cadastroData, semestreAtual: e.target.value })}
+              />
+            </div>
           </div>
 
           <div className="auth-row-2">
@@ -312,7 +575,7 @@ export default function AuthScreens({ onLoginSuccess }) {
           <button
             type="button"
             className="auth-link-btn"
-            onClick={() => { setModo('login'); setErro(''); }}
+            onClick={() => { setModo('login'); setErro(''); setSucesso(''); }}
           >
             Voltar para o Login
           </button>

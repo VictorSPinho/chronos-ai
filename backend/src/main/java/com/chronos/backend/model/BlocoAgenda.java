@@ -12,6 +12,7 @@ public class BlocoAgenda {
 
     private String diaSemana;   // Ex: "Segunda-feira"
     private String horario;     // Ex: "19:00 - 21:00"
+    private String data;        // Ex: "2026-12-08"
     private String disciplina;
     private String atividade;
     private String justificativaIa;
@@ -86,5 +87,13 @@ public class BlocoAgenda {
 
     public void setUsuarioId(Long usuarioId) {
         this.usuarioId = usuarioId;
+    }
+
+    public String getData() {
+        return data;
+    }
+
+    public void setData(String data) {
+        this.data = data;
     }
 }

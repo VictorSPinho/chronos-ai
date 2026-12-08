@@ -3,18 +3,18 @@ import { Archive, FileText, Minus, Plus, Search, Star, Trash2, X } from 'lucide-
 
 const API_URL = 'http://localhost:8080/api/disciplinas';
 
-export default function DisciplinasView({ usuarioId, mostrarAviso }) {
+export default function DisciplinasView({ usuarioId, semestreAtual = '2026.2', mostrarAviso }) {
   const [disciplinas, setDisciplinas] = useState([]);
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('ativas'); // 'ativas' | 'arquivadas'
-  const [semestreFiltro, setSemestreFiltro] = useState('2026.2');
+  const [semestreFiltro, setSemestreFiltro] = useState(semestreAtual);
   const [modalAberto, setModalAberto] = useState(false);
 
   const [nova, setNova] = useState({
     nome: '',
     codigo: '',
     professor: '',
-    semestre: '2026.2',
+    semestre: semestreAtual,
     cargaHoraria: 60,
     dificuldade: 3,
     cor: '#6366f1',
@@ -111,6 +111,13 @@ export default function DisciplinasView({ usuarioId, mostrarAviso }) {
     return matchStatus && matchSemestre && matchBusca;
   });
 
+  const semestresDisponiveis = Array.from(
+    new Set([
+      semestreAtual,
+      ...disciplinas.map((d) => d.semestre).filter(Boolean),
+    ])
+  ).sort((a, b) => b.localeCompare(a));
+
   return (
     <div>
       {/* Cabeçalho */}
@@ -125,8 +132,11 @@ export default function DisciplinasView({ usuarioId, mostrarAviso }) {
             value={semestreFiltro}
             onChange={(e) => setSemestreFiltro(e.target.value)}
           >
-            <option value="2026.2">Semestre 2026.2 (Ativo)</option>
-            <option value="2026.1">Semestre 2026.1</option>
+            {semestresDisponiveis.map((sem) => (
+              <option key={sem} value={sem}>
+                Semestre {sem} {sem === semestreAtual ? '(Ativo)' : ''}
+              </option>
+            ))}
             <option value="TODOS">Todos os Semestres</option>
           </select>
           <button className="btn btn-primary" onClick={() => setModalAberto(true)}>

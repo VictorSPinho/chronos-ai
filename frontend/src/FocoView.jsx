@@ -22,7 +22,7 @@ function formatarDataHoje() {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
-export default function FocoView({ agenda, tarefas, mostrarAviso }) {
+export default function FocoView({ agenda, tarefas, rotina, mostrarAviso }) {
   const [concluidos, setConcluidos] = useState([]);
   const [blocosAdiantados, setBlocosAdiantados] = useState([]);
   const [mostrarOciosidade, setMostrarOciosidade] = useState(true);
@@ -36,8 +36,39 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
 
   const diaHojeKey = MAPA_DIAS[new Date().getDay()];
 
-  // Monta a Linha do Tempo de Hoje combinando blocos da IA do dia + rotina fixa
+  // Monta a Linha do Tempo de Hoje combinando blocos reais da IA + rotina salva do usuário
   const linhaDoTempo = useMemo(() => {
+    const diaJs = new Date().getDay();
+    const diaIdxGrade = diaJs === 0 ? 6 : diaJs - 1;
+
+    // Padrão limpo para usuário novo (sem compromissos fixos inventados)
+    let gradeHoje = { manha: 'DISPONIVEL', tarde: 'DISPONIVEL', noite: 'DISPONIVEL' };
+    if (rotina?.gradeJson) {
+      try {
+        const g = JSON.parse(rotina.gradeJson);
+        gradeHoje = {
+          manha: g.manha?.[diaIdxGrade] || 'DISPONIVEL',
+          tarde: g.tarde?.[diaIdxGrade] || 'DISPONIVEL',
+          noite: g.noite?.[diaIdxGrade] || 'DISPONIVEL',
+        };
+      } catch {
+        // mantém grade limpa caso o JSON esteja inválido
+      }
+    }
+
+    // Horários livres de hoje conforme a Rotina
+    const horariosLivresHoje = [];
+    if (gradeHoje.manha === 'DISPONIVEL') {
+      horariosLivresHoje.push('08:00 - 10:00', '10:00 - 12:00');
+    }
+    if (gradeHoje.tarde === 'DISPONIVEL') {
+      horariosLivresHoje.push('14:00 - 16:00', '16:30 - 18:00');
+    }
+    if (gradeHoje.noite === 'DISPONIVEL') {
+      horariosLivresHoje.push('19:00 - 20:30', '20:30 - 22:00');
+    }
+
+    // Blocos reais gerados pela IA para hoje
     const blocosHoje = agenda
       .filter((b) => {
         const norm = (b.diaSemana || '')
@@ -48,57 +79,66 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
       })
       .map((b) => ({
         id: `ia-${b.id}`,
-        horario: b.horario || '14:00 - 16:00',
+        horario: b.horario || horariosLivresHoje[0] || '08:00 - 10:00',
         tipo: 'Bloco IA',
         titulo: b.atividade,
         subtitulo: b.disciplina,
       }));
 
-    // Se não houver blocos gerados para hoje, usa até 2 tarefas pendentes
+    // Se não houver blocos da IA para hoje, aloca tarefas pendentes reais nos turnos disponíveis
     const fallbackTarefas =
-      blocosHoje.length === 0
+      blocosHoje.length === 0 && horariosLivresHoje.length > 0
         ? tarefas
-            .filter((t) => t.status !== 'CONCLUIDA')
-            .slice(0, 2)
-            .map((t, i) => ({
-              id: `tarefa-${t.id}`,
-              horario: i === 0 ? '14:00 - 16:00' : '16:30 - 18:00',
-              tipo: 'Bloco IA',
-              titulo: t.titulo,
-              subtitulo: t.disciplina,
-            }))
+          .filter((t) => t.status !== 'CONCLUIDA')
+          .slice(0, Math.min(2, horariosLivresHoje.length))
+          .map((t, i) => ({
+            id: `tarefa-${t.id}`,
+            horario: horariosLivresHoje[i],
+            tipo: 'Bloco IA',
+            titulo: t.titulo,
+            subtitulo: t.disciplina,
+          }))
         : [];
 
-    const itensFixosInicio = [
-      {
+    // Compromissos fixos de hoje (apenas se o usuário marcou na aba Rotina)
+    const itensFixosHoje = [];
+    if (gradeHoje.manha === 'FIXO') {
+      itensFixosHoje.push({
         id: 'fixo-manha',
         horario: '08:00 - 12:00',
         tipo: 'Fixo',
-        titulo: 'Compromisso Fixo (Trabalho / Estágio)',
-        subtitulo: 'Rotina Fixa',
-      },
-    ];
-
-    const itensFixosFim = [
-      {
-        id: 'fixo-noite',
-        horario: '19:00 - 22:00',
+        titulo: 'Compromisso Fixo (Trabalho / Aula)',
+        subtitulo: 'Rotina Fixa • Manhã',
+      });
+    }
+    if (gradeHoje.tarde === 'FIXO') {
+      itensFixosHoje.push({
+        id: 'fixo-tarde',
+        horario: '14:00 - 18:00',
         tipo: 'Fixo',
-        titulo: 'Aulas Presenciais — IFS Campus Lagarto',
-        subtitulo: 'Grade Fixa',
-      },
-    ];
+        titulo: 'Compromisso Fixo (Trabalho / Aula)',
+        subtitulo: 'Rotina Fixa • Tarde',
+      });
+    }
+    if (gradeHoje.noite === 'FIXO') {
+      itensFixosHoje.push({
+        id: 'fixo-noite',
+        horario: '19:00 - 22:30',
+        tipo: 'Fixo',
+        titulo: 'Compromisso Fixo (Trabalho / Aula)',
+        subtitulo: 'Rotina Fixa • Noite',
+      });
+    }
 
     return [
-      ...itensFixosInicio,
+      ...itensFixosHoje,
       ...blocosHoje,
       ...fallbackTarefas,
       ...blocosAdiantados,
-      ...itensFixosFim,
-    ];
-  }, [agenda, tarefas, blocosAdiantados, diaHojeKey]);
+    ].sort((a, b) => a.horario.localeCompare(b.horario));
+  }, [agenda, tarefas, rotina, blocosAdiantados, diaHojeKey]);
 
-  // Próximo bloco de outro dia disponível para adiantar
+  // Próximo bloco real de outro dia disponível para adiantar
   const blocoParaAdiantar = useMemo(() => {
     return agenda.find((b) => {
       const norm = (b.diaSemana || '')
@@ -112,11 +152,16 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
     });
   }, [agenda, blocosAdiantados, diaHojeKey]);
 
+  // Só exibe o banner se o usuário concluiu algo hoje E existe bloco real para adiantar
+  const exibirBannerOciosidade =
+    mostrarOciosidade && concluidos.length > 0 && Boolean(blocoParaAdiantar);
+
   // Item selecionado para o Pomodoro
   const itemFocoAtual =
     linhaDoTempo.find((i) => i.id === itemFocoId) ||
     linhaDoTempo.find((i) => i.tipo === 'Bloco IA' && !concluidos.includes(i.id)) ||
-    linhaDoTempo[0];
+    linhaDoTempo[0] ||
+    null;
 
   // Contagem regressiva do Pomodoro
   useEffect(() => {
@@ -168,21 +213,18 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
   };
 
   const adiantarBloco = () => {
-    if (blocoParaAdiantar) {
-      setBlocosAdiantados((prev) => [
-        ...prev,
-        {
-          id: `adiantado-${blocoParaAdiantar.id}`,
-          horario: '18:00 - 18:50',
-          tipo: 'Bloco IA',
-          titulo: `${blocoParaAdiantar.atividade} (Adiantado)`,
-          subtitulo: blocoParaAdiantar.disciplina,
-        },
-      ]);
-      mostrarAviso(`Bloco de ${blocoParaAdiantar.disciplina} adiantado para hoje!`);
-    } else {
-      mostrarAviso('Bloco de revisão extra adicionado à sua linha do tempo!');
-    }
+    if (!blocoParaAdiantar) return;
+    setBlocosAdiantados((prev) => [
+      ...prev,
+      {
+        id: `adiantado-${blocoParaAdiantar.id}`,
+        horario: '18:00 - 18:50',
+        tipo: 'Bloco IA',
+        titulo: `${blocoParaAdiantar.atividade} (Adiantado)`,
+        subtitulo: blocoParaAdiantar.disciplina,
+      },
+    ]);
+    mostrarAviso(`Bloco de ${blocoParaAdiantar.disciplina} adiantado para hoje!`);
     setMostrarOciosidade(false);
   };
 
@@ -199,8 +241,8 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
         </div>
       </div>
 
-      {/* Banner de Aproveitamento de Ociosidade */}
-      {mostrarOciosidade && (
+      {/* Banner de Aproveitamento de Ociosidade (apenas com conclusão real + bloco disponível) */}
+      {exibirBannerOciosidade && (
         <div className="ociosidade-banner">
           <div className="ociosidade-left">
             <div className="ociosidade-icon">
@@ -209,8 +251,8 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
             <div>
               <h4>Aproveitamento de Ociosidade Detectado!</h4>
               <p>
-                Você concluiu sua tarefa anterior mais cedo! Deseja adiantar o bloco de{' '}
-                <strong>{blocoParaAdiantar?.disciplina || 'revisão da semana'}</strong> de amanhã para ganhar tempo livre?
+                Você concluiu uma atividade de hoje! Deseja adiantar o bloco de{' '}
+                <strong>{blocoParaAdiantar.disciplina}</strong> para ganhar tempo livre?
               </p>
             </div>
           </div>
@@ -235,51 +277,57 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
         <div className="card">
           <h3 style={{ marginBottom: '16px' }}>Linha do Tempo de Hoje</h3>
 
-          <div className="timeline-list">
-            {linhaDoTempo.map((item) => {
-              const concluido = concluidos.includes(item.id);
-              const ehBlocoIA = item.tipo === 'Bloco IA';
-              const selecionado = itemFocoAtual?.id === item.id;
+          {linhaDoTempo.length === 0 ? (
+            <div className="empty-state">
+              Nenhuma atividade programada para hoje. Configure sua <strong>Rotina</strong>, adicione{' '}
+              <strong>Tarefas e Provas</strong> ou gere sua <strong>Agenda IA</strong> para preencher o dia.
+            </div>
+          ) : (
+            <div className="timeline-list">
+              {linhaDoTempo.map((item) => {
+                const concluido = concluidos.includes(item.id);
+                const ehBlocoIA = item.tipo === 'Bloco IA';
+                const selecionado = itemFocoAtual?.id === item.id;
 
-              return (
-                <div
-                  key={item.id}
-                  className={`timeline-card ${ehBlocoIA ? 'ia-block' : 'fixed-block'} ${
-                    concluido ? 'done' : ''
-                  } ${selecionado ? 'selected' : ''}`}
-                  onClick={() => setItemFocoId(item.id)}
-                >
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    style={{ border: 'none' }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      alternarConclusao(item.id);
-                    }}
-                    title="Marcar como concluído"
+                return (
+                  <div
+                    key={item.id}
+                    className={`timeline-card ${ehBlocoIA ? 'ia-block' : 'fixed-block'} ${concluido ? 'done' : ''
+                      } ${selecionado ? 'selected' : ''}`}
+                    onClick={() => setItemFocoId(item.id)}
                   >
-                    {concluido ? (
-                      <CheckCircle2 size={20} color="#10b981" />
-                    ) : (
-                      <Circle size={20} color={ehBlocoIA ? '#4f46e5' : '#64748b'} />
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{ border: 'none' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        alternarConclusao(item.id);
+                      }}
+                      title="Marcar como concluído"
+                    >
+                      {concluido ? (
+                        <CheckCircle2 size={20} color="#10b981" />
+                      ) : (
+                        <Circle size={20} color={ehBlocoIA ? '#4f46e5' : '#64748b'} />
+                      )}
+                    </button>
 
-                  <div>
-                    <div className="timeline-meta">
-                      <span className="timeline-time">{item.horario}</span>
-                      <span className={`timeline-tag ${ehBlocoIA ? 'tag-ia' : 'tag-fixo'}`}>
-                        {item.tipo}
-                      </span>
+                    <div>
+                      <div className="timeline-meta">
+                        <span className="timeline-time">{item.horario}</span>
+                        <span className={`timeline-tag ${ehBlocoIA ? 'tag-ia' : 'tag-fixo'}`}>
+                          {item.tipo}
+                        </span>
+                      </div>
+                      <h4 className="timeline-title">{item.titulo}</h4>
+                      <span className="timeline-sub">{item.subtitulo}</span>
                     </div>
-                    <h4 className="timeline-title">{item.titulo}</h4>
-                    <span className="timeline-sub">{item.subtitulo}</span>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Coluna Direita: Técnica Pomodoro */}
@@ -315,7 +363,7 @@ export default function FocoView({ agenda, tarefas, mostrarAviso }) {
               {minutosFmt}:{segundosFmt}
             </div>
             <p className="pomo-focus-label">
-              Focando em: <strong>{itemFocoAtual?.titulo || 'Selecione uma atividade'}</strong>
+              Focando em: <strong>{itemFocoAtual?.titulo || 'Sessão livre de foco'}</strong>
             </p>
           </div>
 
