@@ -237,7 +237,7 @@ export default function AuthScreens({ onLoginSuccess }) {
                   <input
                     type="email"
                     required
-                    placeholder="victor.pinho@academico.ifs.edu.br"
+                    placeholder="seu.email@gamil.com"
                     value={loginData.email}
                     onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
                   />
@@ -346,7 +346,7 @@ export default function AuthScreens({ onLoginSuccess }) {
                   <input
                     type="email"
                     required
-                    placeholder="seu.email@academico.ifs.edu.br"
+                    placeholder="seu.email@gamil.com"
                     value={recuperacaoData.email}
                     onChange={(e) =>
                       setRecuperacaoData({ ...recuperacaoData, email: e.target.value })
@@ -478,7 +478,7 @@ export default function AuthScreens({ onLoginSuccess }) {
             <input
               type="text"
               required
-              placeholder="Victor Santos Pinho"
+              placeholder="Seu Nome Completo Aqui"
               value={cadastroData.nomeCompleto}
               onChange={(e) => setCadastroData({ ...cadastroData, nomeCompleto: e.target.value })}
             />
@@ -489,7 +489,7 @@ export default function AuthScreens({ onLoginSuccess }) {
             <input
               type="email"
               required
-              placeholder="victor.pinho@academico.ifs.edu.br"
+              placeholder="seu.email@gamil.com"
               value={cadastroData.email}
               onChange={(e) => setCadastroData({ ...cadastroData, email: e.target.value })}
             />
